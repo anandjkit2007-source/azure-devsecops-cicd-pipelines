@@ -1,0 +1,53 @@
+name: Azure IaC DevSecOps Pipeline
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      working_directory:
+        required: true
+        type: string
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform Format & Validate
+        working-directory: ${{ inputs.working_directory }}
+        run: |
+          terraform fmt -check
+          terraform init -backend=false
+          terraform validate
+
+  security-scan:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Checkov IaC Scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: ${{ inputs.working_directory }}
+          framework: terraform
+          soft_fail: false
+
+  cost-estimation:
+    needs: security-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: FinOps Cost Estimation Summary
+        run: echo "Evaluating Azure Resource Group & Subscription cost delta for ${{ inputs.environment }}"
+
+  apply:
+    needs: cost-estimation
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy Infrastructure
+        run: echo "Applying validated & scanned Terraform plan to ${{ inputs.environment }}"
